@@ -918,10 +918,10 @@ def _pub(name: str) -> dict:
         return _PUB[name]
     path = os.path.join(_ROOT, "results", "public", name + ".json")
     if RECOMPUTE or not os.path.exists(path):
-        if name in ("analyses", "heroic_analyses", "tp_index"):
+        if name in ("analyses", "heroic_analyses", "tp_index", "heroic_bootstrap"):
             import subprocess
             script = {"analyses": "public_analyses.py", "heroic_analyses": "heroic_analyses.py",
-                      "tp_index": "tp_index.py"}[name]
+                      "tp_index": "tp_index.py", "heroic_bootstrap": "heroic_bootstrap.py"}[name]
             subprocess.run([sys.executable, os.path.join(_ROOT, "scripts", script),
                             "--out", path], check=True)
         else:
@@ -1562,7 +1562,49 @@ TP_CLAIMS = {
     "TP: PhysioNet T9/T10 index~gamma r":  (claim_tp_emg_eegbci_t,    0.04, 0.005),
     "TP: DEAP temporal gamma~arousal p":   (claim_tp_deap_gamma_p,    0.56, 0.005),
 }
+RR = "AF7/AF8 re-referenced"
+
+
+def _rr(key, sub=None):
+    v = _tp("heroic", RR)[key]
+    return float(v if sub is None else v[sub]), "AF7/AF8 minus the TP9/TP10 mean"
+
+
+TP_CLAIMS.update({
+    "REREF: alpha ratio":          (lambda: _rr("alpha_ec_over_eo_subject_median"), 1.81, 0.01),
+    "REREF: subjects rising":      (lambda: _rr("alpha_subjects_rising"),          12,   0),
+    "REREF: Wilcoxon p":           (lambda: _rr("alpha_wilcoxon_p"),               0.006, 0.0005),
+    "REREF: AF7 prominence":       (lambda: _rr("prominence_subject_median", "AF7"), 1.13, 0.005),
+    "REREF: AF8 prominence":       (lambda: _rr("prominence_subject_median", "AF8"), 1.18, 0.005),
+    "REREF: index~gamma r":        (lambda: _rr("emg_r_subject_median"),            0.12, 0.005),
+    "REREF: rejection":            (lambda: _rr("rejection_subject_median"),        0.067, 0.0005),
+})
 PUBLIC_CLAIMS.update(TP_CLAIMS)
+
+
+# ------------------------------------ Muse results resampled by subject (heroic_bootstrap.py)
+
+def _boot(section, key, i=None):
+    v = _pub("heroic_bootstrap")[section][key]
+    return (float(v if i is None else v[i]),
+            f"{_pub('heroic_bootstrap')['resamples']} subject resamples")
+
+
+BOOT_CLAIMS = {
+    "BOOT: all 9 dominate, share":        (lambda: _boot("dominance", "fraction_all_dominate"), 0.743, 0.005),
+    "BOOT: at least 8 dominate, share":   (lambda: _boot("dominance", "fraction_at_least_8"),   0.985, 0.005),
+    "BOOT: TP alpha ratio CI low":        (lambda: _boot("alpha", "tp_ratio_ci", 0),           1.16, 0.01),
+    "BOOT: TP alpha ratio CI high":       (lambda: _boot("alpha", "tp_ratio_ci", 1),           3.03, 0.01),
+    "BOOT: AF alpha ratio CI low":        (lambda: _boot("alpha", "af_ratio_ci", 0),           1.00, 0.01),
+    "BOOT: AF alpha ratio CI high":       (lambda: _boot("alpha", "af_ratio_ci", 1),           1.19, 0.01),
+    "BOOT: TP/AF alpha CI low":           (lambda: _boot("alpha", "tp_over_af_ci", 0),         0.92, 0.01),
+    "BOOT: TP/AF alpha CI high":          (lambda: _boot("alpha", "tp_over_af_ci", 1),         3.22, 0.01),
+    "BOOT: TP/AF alpha paired p":         (lambda: _boot("alpha", "paired_wilcoxon_p"),        0.040, 0.001),
+    "BOOT: AF-TP gamma coupling paired p": (lambda: _boot("emg", "paired_wilcoxon_p"),         0.34, 0.005),
+    "BOOT: retuned/deployed R CI low":    (lambda: _boot("dominance", "retuned_over_deployed_R_ci", 0), 1.87, 0.01),
+    "BOOT: retuned/deployed R CI high":   (lambda: _boot("dominance", "retuned_over_deployed_R_ci", 1), 8.04, 0.01),
+}
+PUBLIC_CLAIMS.update(BOOT_CLAIMS)
 CLAIMS.update(PUBLIC_CLAIMS)
 
 

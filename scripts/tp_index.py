@@ -103,11 +103,34 @@ def subject_median(by_subject):
 # --------------------------------------------------------------------- HEROIC (Muse 2)
 
 
+def rereferenced(s):
+    """A copy of a Muse session with AF7 and AF8 re-referenced to the mean of TP9 and TP10.
+
+    The Muse records every channel against Fpz. Subtracting the temporal mean gives
+    AF - (TP9 + TP10)/2, in which Fpz cancels; it equals the true AF potential minus the
+    true temporal mean, so any alpha at TP9/TP10 appears in it by construction."""
+    c = s["chans"].copy()
+    i = {n: s["channels"].index(n) for n in ("TP9", "AF7", "AF8", "TP10")}
+    m = (c[i["TP9"]] + c[i["TP10"]]) / 2
+    c[i["AF7"]] -= m
+    c[i["AF8"]] -= m
+    return {**s, "chans": c}
+
+
+HEROIC_PAIRS = (("AF7/AF8", ("AF7", "AF8"), False),
+                ("TP9/TP10", ("TP9", "TP10"), False),
+                ("AF7/AF8 re-referenced", ("AF7", "AF8"), True))
+
+
 def heroic(all_sessions):
+    from heroic_analyses import block_prominence
+
     out = {}
-    for key, pair in (("AF7/AF8", ("AF7", "AF8")), ("TP9/TP10", ("TP9", "TP10"))):
-        rej, con, emg, band, rhos = {}, {}, {}, {}, []
+    for key, pair, reref in HEROIC_PAIRS:
+        rej, con, emg, band, prom, rhos = {}, {}, {}, {}, {}, []
         for s in all_sessions:
+            if reref:
+                s = rereferenced(s)
             sub = s["subject"]
             bl = blocks(s["timeline"])
             t, ix, g, r, ab = features(s["chans"], s["fs"], s["channels"], pair, bands=True)
@@ -122,6 +145,10 @@ def heroic(all_sessions):
                 d = np.r_[ab[lab == EO].mean(0) - ab[lab == EC].mean(0),
                           g[lab == EO].mean() - g[lab == EC].mean()]
                 band.setdefault(sub, []).append(d)
+                if reref:
+                    pr = [block_prominence(s, c, bl, EC) / block_prominence(s, c, bl, EO)
+                          for c in pair]
+                    prom.setdefault(sub, []).append(pr)
             # Autocorrelation exactly as heroic_analyses.py: each eye block on its own.
             for a0, b0, _ in bl:
                 lo, hi = int(a0 * s["fs"]), int(b0 * s["fs"])
@@ -140,8 +167,18 @@ def heroic(all_sessions):
             # median over that subject's sessions. The index contrast is beta - alpha.
             "eo_minus_ec_log10": dict(zip(("alpha", "beta", "gamma"), np.median(
                 [np.median(v, axis=0) for v in band.values()], axis=0).tolist())),
+            "eo_minus_ec_per_subject": {k: np.median(v, axis=0).tolist()
+                                        for k, v in sorted(band.items())},
             "autocorrelation": n_eff_summary(rhos),
         }
+        a = -np.array([v[0] for v in out[key]["eo_minus_ec_per_subject"].values()])
+        out[key]["alpha_ec_over_eo_subject_median"] = float(10 ** np.median(a))
+        out[key]["alpha_subjects_rising"] = int((a > 0).sum())
+        out[key]["alpha_wilcoxon_p"] = float(spstats.wilcoxon(a).pvalue)
+        if prom:
+            pm = np.array([np.nanmedian(v, axis=0) for v in prom.values()])
+            out[key]["prominence_subject_median"] = dict(zip(pair, np.nanmedian(pm, axis=0)
+                                                             .tolist()))
     return out
 
 
@@ -236,6 +273,9 @@ def main() -> int:
     for k, v in res["heroic"].items():
         a = v["autocorrelation"]
         e = v["eo_minus_ec_log10"]
+        print(f"  HEROIC {k} alpha EC/EO {v['alpha_ec_over_eo_subject_median']:.2f}x, "
+              f"{v['alpha_subjects_rising']}/{v['n_subjects']} rise, p {v['alpha_wilcoxon_p']:.3g}"
+              f"  prominence {v.get('prominence_subject_median')}")
         print(f"  HEROIC {k:9s} EO-EC log10 alpha {e['alpha']:+.3f} beta {e['beta']:+.3f} "
               f"gamma {e['gamma']:+.3f}")
         print(f"  HEROIC {k:9s} rej {v['rejection_subject_median']:.1%}  contrast "

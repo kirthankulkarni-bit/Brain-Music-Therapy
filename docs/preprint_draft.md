@@ -8,7 +8,7 @@ system.*
 **DRAFT — sections 1–8.** §9 (planned study) is specified in
 [analysis_plan.md](analysis_plan.md), frozen at tag `preregistration-v1`.
 
-Numbers in this draft are checked by `python scripts/verify_claims.py` (94/94 reproduce).
+Numbers in this draft are checked by `python scripts/verify_claims.py` (113/113 reproduce).
 **Since 2026-11-22 every EEG result here comes from public data (PhysioNet EEGBCI, HEROIC,
 DEAP) or synthetic signals.** Recordings made during development, the author's pilot session
 included, are not used for any claim; the self-recorded claims still run with
@@ -360,7 +360,10 @@ subject medians and on session medians. The deployed estimator takes **8.49 s** 
 eye opening, which is longer than on PhysioNet for the right reason: a real eye opening
 adds reaction time and a gradual fade of alpha that a splice does not have. The retuned
 windowed setting beats it on both axes in 82.9% of sessions, and the floor's information
-rate is **2.68×** the deployed value.
+rate is **2.68×** the deployed value. Thirteen subjects is few, so
+`scripts/heroic_bootstrap.py` resamples subjects with replacement: all 9 alternatives still
+dominate in 74.3% of 10,000 resamples and at least 8 in 98.5%. The retuned setting's gain in
+information rate is 1.87× to 8.04× (95% interval).
 
 The comparison had to be run on TP9/TP10, and why is the more important finding (§5): on a
 Muse, AF7/AF8 barely see the eyes close. Run on those channels, the sweep produced deployed
@@ -489,13 +492,23 @@ open) and inflates the contrast. 350 µV is what every number above uses.
 alpha at AF7/AF8 rose by a median of only **1.06×** on eye closure, in 9 of 13 subjects
 (Wilcoxon over subjects p = 0.11), and the alpha peak hardly moved (prominence ratios 1.08 at
 AF7, 1.03 at AF8). TP9/TP10 in the same sessions rose **1.82×**, in 10 of 13 subjects
-(p = 0.021). This is the pattern the development recordings showed before the paper dropped
+(p = 0.021). Compared directly, though, the gap between the pairs is less secure: TP9/TP10
+beat AF7/AF8 in 9 of 13 subjects (paired Wilcoxon p = 0.040), and the bootstrap interval
+for the ratio is 0.92 to 3.22. The AF7/AF8 interval on its own is 1.00 to 1.19, and the
+TP9/TP10 one 1.16 to 3.03. This is the pattern the development recordings showed before the paper dropped
 them — TP9/TP10 strong, AF7/AF8 weak and without a clear peak — now on 13 people who are not
 the author.
 
 One plausible mechanism is the reference. The Muse references to Fpz, a few centimetres from
 AF7 and AF8, so alpha common to the reference and the frontal sites cancels in the recorded
-difference, while TP9/TP10 sit far enough away to keep it. That is untested here. Whatever
+difference, while TP9/TP10 sit far enough away to keep it. Re-referencing AF7/AF8 to the
+mean of TP9 and TP10 removes Fpz and brings the alpha rise to 1.81× (12 of 13 subjects,
+p = 0.006), but that cannot confirm the mechanism: AF − (TP9 + TP10)/2 contains the temporal
+alpha by construction, its rise equals TP9/TP10's 1.82×, and its peak prominence (1.13 at
+AF7, 1.18 at AF8) stays under the 1.2 criterion. The re-referenced index also picks up a
+little more muscle-band power (0.12) and loses more windows to rejection (6.7%). With four
+channels the reference explanation cannot be separated from frontal sites that just carry
+little alpha. Whatever
 the cause, the arousal index is computed from the two channels where, on its own hardware,
 one of the most robust effects in EEG is barely visible. It does not follow that the index
 says nothing about arousal, which is a smaller and different signal. It does follow that
@@ -521,7 +534,8 @@ proxy, and finds the opposite of the worry:
 
 - Within each eye state, the TP9/TP10 index is essentially unrelated to gamma power on the
   Muse (median Spearman 0.02 across subjects). The AF7/AF8 index is weakly coupled to it
-  (0.21). On PhysioNet both are small (0.04 and 0.07).
+  (0.21). The difference between the pairs is not reliable with 13 subjects (paired
+  Wilcoxon p = 0.34). On PhysioNet both are small (0.04 and 0.07).
 - Band by band, eye opening on the Muse changes AF7/AF8 alpha by only −5% while beta rises
   12% and gamma 18%. Whatever eye-state contrast the frontal index has is high-frequency
   power, plausibly from the muscles around the eyes. At TP9/TP10 alpha falls 45% and beta
@@ -792,8 +806,8 @@ recordings (§3.5) are a Muse with real transitions and confirm the estimator co
 only at TP9/TP10 and only from 13 subjects in one protocol. On those same recordings the
 index channels showed almost no eye-state alpha (§5), so the arousal index is weakly
 supported on the hardware it is built for. Moving the index to TP9/TP10 has been checked on
-public data (§5) but not against arousal on a Muse, and re-referencing has not been
-evaluated.
+public data (§5) but not against arousal on a Muse. Re-referencing was tried (§5) and cannot
+be judged apart from the temporal channels it borrows from.
 
 **Frontal channels only.** The Muse 2 has no occipital electrodes, and frontal alpha is
 weaker and more contaminated by ocular and muscle artefact than occipital alpha. The
