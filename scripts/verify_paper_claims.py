@@ -1,0 +1,162 @@
+"""
+verify_paper_claims.py - recompute every result quoted in the paper from results/public/ and
+check that the paper prints it.
+
+Each claim is (id, text as printed in main.tex, value recomputed here and formatted the same way).
+A claim passes when the recomputed text equals the printed text AND the printed text occurs in
+the paper. The rows of the main table are rebuilt whole.
+
+Usage: python scripts/verify_paper_claims.py path/to/main.tex [--table]
+       --table prints the LaTeX rows of the main table
+"""
+import json
+import os
+import re
+import sys
+
+import numpy as np
+from scipy.stats import spearmanr
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import heldout_grid as hg  # noqa: E402
+
+js = lambda n: json.load(open(os.path.join(hg.RES, n)))                                  # noqa: E731
+H = js("heldout_grid.json")
+G = {d: js(f"grid_{d}.json")["subject_summary"] for d in H}
+P = {k: js(f"placebo_{k}.json") for k in ("af", "tp")}
+A, MU = js("analyses.json")["alpha"], js("heroic_analyses.json")["alpha"]
+DEP, BEST = "lbr 4/1/3", "lbr 1/0.5/2"
+AF = H["eegbci_af"]["settings"]
+LABEL = {"eegbci_af": "PhysioNet AF7/AF8", "eegbci_tp": "PhysioNet T9/T10", "heroic_tp": "Muse~2 TP9/TP10",
+         "heroic_af": "Muse~2 AF7/AF8", "synth": "Synthetic"}
+
+
+def minus(x, d=1):
+    s = f"{x:.{d}f}"
+    if float(s) == 0:
+        s = s.replace("-", "")
+    return s.replace("-", "$-$")
+
+
+def rows():
+    out = []
+    for d, o in H.items():
+        S, ne = o["settings"], o["nested"]
+        b = min(S, key=lambda n: S[n]["delay"])
+        x, y = S[DEP], S[b]
+        ci = lambda v: f"[{v[0]:.1f}, {v[1]:.1f}]"                                       # noqa: E731
+        bi, bc = b.split()
+        nm = (r"\lbr{} " if bi == "lbr" else "alpha ") + bc
+        dd, dh = ne["delay_picked"] - ne["delay_deployed"], 100 * (ne["hit_picked"] - ne["hit_deployed"])
+        out.append(f"{LABEL[d]} & {x['n_changes']} ({x['n_subjects']}) & {x['delay']:.1f} {ci(x['delay_ci'])} & "
+                   f"{100 * x['hit']:.0f}\\% & {nm} & {y['delay']:.1f} {ci(y['delay_ci'])} & {100 * y['hit']:.0f}\\% & "
+                   f"{minus(dd)} [{minus(ne['delay_diff_ci'][0])}, {minus(ne['delay_diff_ci'][1])}] & "
+                   f"{minus(dh, 0)} [{minus(100 * ne['hit_diff_ci'][0], 0)}, {minus(100 * ne['hit_diff_ci'][1], 0)}] \\\\")
+    return out
+
+
+def rank(q, n):
+    return 1 + sum(v < q[n] - 1e-12 for v in q.values())
+
+
+mid = {d: {n: v["detect"]["median"] for n, v in G[d].items()} for d in G}
+dly = {d: {n: v["delay"] for n, v in H[d]["settings"].items()} for d in H}
+sep = {d: {n: v["d"]["median"] for n, v in G[d].items()} for d in G}
+rho = lambda a, b: spearmanr([a[n] for n in b], [b[n] for n in b])[0]                    # noqa: E731
+fa = {k: np.array([100 * o["fa_placebo"] for o in v.values()]) for k, v in P.items()}
+byw = lambda w: np.median([100 * o["fa_placebo"] for n, o in P["af"].items() if n.split()[1].startswith(f"{w}/")])  # noqa: E731
+tied = [n for n in mid["eegbci_af"] if mid["eegbci_af"][n] <= min(mid["eegbci_af"].values()) + 1e-9]
+sig = [n for n in AF if AF[n]["delay_minus_deployed_ci"][1] < 0]
+slow = [n for n in AF if AF[n]["delay_minus_deployed_ci"][0] > 0]
+hit_at = lambda n, f: 100 * dict(zip(H["eegbci_af"]["rate_curves"][n][0],                # noqa: E731
+                                     H["eegbci_af"]["rate_curves"][n][1]))[f]["hit"]
+hopm = [np.mean([dly["eegbci_af"][n] for n in AF if n.split("/")[1] == h]) for h in ("0.25", "0.5", "1")]
+TR = hg.dataset_traces("eegbci_af")
+
+
+def split(n):
+    ev = hg.evaluate(TR[n])
+    h = lambda s: 100 * (ev["w"] * np.isfinite(ev["lat"]))[ev["sign"] == s].sum() / ev["w"][ev["sign"] == s].sum()  # noqa: E731
+    return h(1), h(-1), float(np.median(ev["lat"][np.isfinite(ev["lat"])]))
+
+
+sb, sd = split(BEST), split(DEP)
+rob = H["eegbci_af"]["robustness"]
+ne = {d: H[d]["nested"] for d in H}
+gain = lambda d: f"{ne[d]['delay_deployed'] - ne[d]['delay_picked']:.1f}"                # noqa: E731
+gci = lambda d: f"{-ne[d]['delay_diff_ci'][1]:.1f} to {-ne[d]['delay_diff_ci'][0]:.1f}"  # noqa: E731
+sr = sorted(rho(sep[d], dly[d]) for d in H)
+mr = sorted(rho(mid[d], dly[d]) for d in H)
+m = lambda v: f"$-{abs(v):.2f}$" if v < 0 else f"{v:.2f}"                                # noqa: E731
+runs = [o["n_runs"] for o in P["af"].values()]
+
+CLAIMS = [
+    ("abstract rho", "correlation 0.08", f"correlation {mr and rho(mid['eegbci_af'], dly['eegbci_af']):.2f}"),
+    ("abstract fa range", r"12\% to 46\%", rf"{fa['af'].min():.0f}\% to {fa['af'].max():.0f}\%"),
+    ("abstract delays", "17.0~s against 22.2~s", f"{AF[BEST]['delay']:.1f}~s against {AF[DEP]['delay']:.1f}~s"),
+    ("abstract hits", r"only 55\% of changes", rf"only {100 * AF[BEST]['hit']:.0f}\% of changes"),
+    ("best setting", r"\lbr{} 1/0.5/2:", r"\lbr{} " + min(AF, key=lambda n: AF[n]["delay"]).split()[1] + ":"),
+    ("usable counts", "176 changes from 96 people", f"{AF[DEP]['n_changes']} changes from {AF[DEP]['n_subjects']} people"),
+    ("usable counts tp", "218\nfrom 109 people", f"{H['eegbci_tp']['settings'][DEP]['n_changes']}\nfrom {H['eegbci_tp']['settings'][DEP]['n_subjects']} people"),
+    ("usable heroic", "29 from 11 people", f"{H['heroic_tp']['settings'][DEP]['n_changes']} from {H['heroic_tp']['settings'][DEP]['n_subjects']} people"),
+    ("midpoint rank", "88th of 90", f"{rank(mid['eegbci_af'], DEP)}th of {len(AF)}"),
+    ("midpoint latency", "4.50~s", f"{mid['eegbci_af'][DEP]:.2f}~s"),
+    ("tie", "Two settings tied for first at 0.875~s", f"{ {2: 'Two'}[len(tied)]} settings tied for first at {mid['eegbci_af'][tied[0]]:.3f}~s"),
+    ("midpoint early", "all 90 settings, and before every change in 55", f"all {sum(v['false_alarm']['median'] >= .5 for v in G['eegbci_af'].values())} settings, and before every change in {sum(v['false_alarm']['median'] >= 1 for v in G['eegbci_af'].values())}"),
+    ("in-sample af", r"11.5\% to 45.9\%", rf"{fa['af'].min():.1f}\% to {fa['af'].max():.1f}\%"),
+    ("in-sample median", r"28.3\%", rf"{np.median(fa['af']):.1f}\%"),
+    ("in-sample tp", r"13.3\% to 42.7\%", rf"{fa['tp'].min():.1f}\% to {fa['tp'].max():.1f}\%"),
+    ("in-sample deployed", r"41.7\%", rf"{100 * P['af'][DEP]['fa_placebo']:.1f}\%"),
+    ("in-sample windows", "18\\% for 1~s windows, 28\\% for 2~s and 40\\% for\n4~s", f"{byw(1):.0f}\\% for 1~s windows, {byw(2):.0f}\\% for 2~s and {byw(4):.0f}\\% for\n4~s"),
+    ("no-change runs", "192 to 217", f"{min(runs)} to {max(runs)}"),
+    ("achieved fa", "5\\% and 6\\% for every setting", f"{100 * min(v['fa'] for d in ('eegbci_af', 'eegbci_tp') for v in H[d]['settings'].values()):.0f}\\% and {100 * max(v['fa'] for d in ('eegbci_af', 'eegbci_tp') for v in H[d]['settings'].values()):.0f}\\% for every setting"),
+    ("tied ranks", "one now ranked 14th and the\nother 78th", "one now ranked {}th and the\nother {}th".format(*sorted(rank(dly['eegbci_af'], n) for n in tied))),
+    ("deployed rank", "ranked 50th", f"ranked {rank(dly['eegbci_af'], DEP)}th"),
+    ("hits 55 v 40", "55\\% of changes within 30~s\ninstead of 40\\%", f"{100 * AF[BEST]['hit']:.0f}\\% of changes within 30~s\ninstead of {100 * AF[DEP]['hit']:.0f}\\%"),
+    ("nested af", "by 5.1~s\n(95\\% interval 3.6 to 6.8~s)", f"by {gain('eegbci_af')}~s\n(95\\% interval {gci('eegbci_af')}~s)"),
+    ("nine settings", "Nine settings had", f"{ {9: 'Nine'}[len(sig)]} settings had"),
+    ("none slower", "none entirely above", {0: "none"}[len(slow)] + " entirely above"),
+    ("nine are lbr, 1-2 s, tau>=.5", "All nine used", "All nine used" if all(n[:3] == "lbr" and float(n.split()[1].split("/")[0]) <= 2 and float(n.split("/")[2]) >= .5 for n in sig) else "no"),
+    ("45 timings", "all 45 timings", f"all {sum(AF[n]['delay'] < AF['alpha' + n[3:]]['delay'] for n in AF if n[:3] == 'lbr')} timings"),
+    ("hop", "less than 1~s between hops", "less than 1~s between hops" if max(hopm) - min(hopm) < 1 else "no"),
+    ("missed", r"missed 45\%", rf"missed {100 - round(100 * AF[BEST]['hit']):.0f}\%"),
+    ("caught latency", "4.5~s for the changes it caught against about 9~s", f"{sb[2]:.1f}~s for the changes it caught against about {sd[2]:.0f}~s"),
+    ("direction", "62\\% against 49\\% for the\nbest setting, and 55\\% against 28\\%", f"{sb[0]:.0f}\\% against {sb[1]:.0f}\\% for the\nbest setting, and {sd[0]:.0f}\\% against {sd[1]:.0f}\\%"),
+    ("nested tp", "nested gain was 1.5~s (0.6 to\n2.5~s)", f"nested gain was {gain('eegbci_tp')}~s ({gci('eegbci_tp').replace(' to ', ' to' + chr(10))}~s)"),
+    ("tp hits", r"20\% to 31\%", rf"{100 * ne['eegbci_tp']['hit_deployed']:.0f}\% to {100 * ne['eegbci_tp']['hit_picked']:.0f}\%"),
+    ("muse rank", "78th, but its 95\\% interval ran from 7th to 90th", f"{rank(dly['heroic_tp'], DEP)}th, but its 95\\% interval ran from {H['heroic_tp']['deployed_rank_ci'][0]:.0f}th to {H['heroic_tp']['deployed_rank_ci'][1]:.0f}th"),
+    ("muse nested", "3.3~s, interval 0.5 to 6.1~s", f"{gain('heroic_tp')}~s, interval {gci('heroic_tp')}~s"),
+    ("muse fa", r"reached 13\%", rf"reached {100 * max(v['fa'] for v in H['heroic_tp']['settings'].values()):.0f}\%"),
+    ("muse af nested", "0.1~s, $-2.3$ to 2.3~s", f"{ne['heroic_af']['delay_picked'] - ne['heroic_af']['delay_deployed']:.1f}~s, $-{-ne['heroic_af']['delay_diff_ci'][0]:.1f}$ to {ne['heroic_af']['delay_diff_ci'][1]:.1f}~s"),
+    ("muse af max hit", "more than\n30\\%", f"more than\n{100 * max(v['hit'] for v in H['heroic_af']['settings'].values()):.0f}\\%"),
+    ("muse alpha tp", "1.82, in 10 of 13", f"{MU['TP9/TP10']['ratio_median_subjects']:.2f}, in {MU['TP9/TP10']['subjects_increase']} of {MU['TP9/TP10']['n_subjects']}"),
+    ("muse alpha tp p", "p = 0.021", f"p = {MU['TP9/TP10']['wilcoxon_p_subjects']:.3f}"),
+    ("muse alpha af", "1.06, in 9 of 13 ($p = 0.11$)", f"{MU['AF7/AF8']['ratio_median_subjects']:.2f}, in {MU['AF7/AF8']['subjects_increase']} of {MU['AF7/AF8']['n_subjects']} ($p = {MU['AF7/AF8']['wilcoxon_p_subjects']:.2f}$)"),
+    ("cap alpha", "of 1.80, in 87\\% of the 91 people", f"of {A['AF7/AF8']['ratio_median']:.2f}, in {100 * A['AF7/AF8']['fraction_increase']:.0f}\\% of the {A['AF7/AF8']['n_subjects']} people"),
+    ("muse recordings", "35 HEROIC recordings, 13\npeople", f"{MU['AF7/AF8']['n_sessions']} HEROIC recordings, {MU['AF7/AF8']['n_subjects']}\npeople"),
+    ("robust ranks", "between 34th and 53rd", f"between {min(v['deployed_rank'] for v in rob.values())}th and {max(v['deployed_rank'] for v in rob.values())}rd"),
+    ("robust best", "1~s window of \\lbr{} with 2 or 3~s", "1~s window of \\lbr{} with 2 or 3~s" if all(re.match(r"lbr 1/[\d.]+/[23]$", v["best"]) for v in rob.values()) else "no"),
+    ("20% hits", "72\\% of changes and the\ndeployed one 66\\%", f"{hit_at(BEST, .2):.0f}\\% of changes and the\ndeployed one {hit_at(DEP, .2):.0f}\\%"),
+    ("synthetic nested", "1.7~s\n(0.9 to 2.6~s)", f"{gain('synth')}~s\n({gci('synth')}~s)"),
+    ("rho separation", "$\\rho = -0.48$ to\n$-0.67$", f"$\\rho = -{-sr[-1]:.2f}$ to\n${sr[0]:.2f}$"),
+    ("rho midpoint", "$\\rho = -0.53$ to $0.13$", f"$\\rho = {mr[0]:.2f}$ to ${mr[-1]:.2f}$"),
+    ("budgets", "2.75~s against 5.5~s", f"{hg.budget(1, .5, 2):g}~s against {hg.budget(4, 1, 3):g}~s"),
+    ("lost people", "13 of 109 people", f"{109 - AF[DEP]['n_subjects']} of 109 people"),
+]
+
+if __name__ == "__main__":
+    if "--table" in sys.argv:
+        print("\n".join(rows()))
+        raise SystemExit(0)
+    tex = re.sub(r"\s+", " ", open(sys.argv[1], encoding="utf-8").read())
+    norm = lambda s: re.sub(r"\s+", " ", s)                                              # noqa: E731
+    bad = 0
+    checks = CLAIMS + [(f"table row {i + 1}", r, r) for i, r in enumerate(rows())]
+    for cid, printed, got in checks:
+        ok = norm(printed) == norm(got) and norm(printed) in tex
+        bad += not ok
+        if not ok:
+            why = "value differs" if norm(printed) != norm(got) else "not in the paper"
+            print(f"FAIL {cid}: {why}; printed {norm(printed)!r}, recomputed {norm(got)!r}")
+    print(f"{len(checks) - bad}/{len(checks)} claims pass")
+    raise SystemExit(1 if bad else 0)
