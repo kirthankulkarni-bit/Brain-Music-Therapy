@@ -4,11 +4,11 @@
 
 This repository also holds the code for the paper. The branch
 [`paper-release`](https://github.com/kirthankulkarni-bit/Brain-Music-Therapy/tree/paper-release)
-contains only the files the paper uses. To check the numbers in the paper from the saved results:
+contains only the files the paper uses. To recompute the main results in the paper from the saved results:
 
 ```bash
 pip install numpy scipy
-python scripts/verify_paper_claims.py path/to/main.tex
+python scripts/verify_paper_claims.py
 ```
 
 | step | script | output in `results/public/` |
