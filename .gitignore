@@ -1,28 +1,7 @@
 .venv/
 __pycache__/
-*.wav
-ffmpeg*/
 mne_data/
-*.7z
-s01.dat
-
-# Session output: keep the event logs and metrics (small, and they are the data),
-# ignore the raw recordings (binary, ~18 MB per hour at 256 Hz x 4 ch + timestamp).
-sessions/*/raw_eeg.f32
-
-# Synthetic sessions from --demo / --mock runs. They are written to sessions/ like any
-# other run and would otherwise be picked up by `git add -A` and committed alongside real
-# recordings. On 9/5 a thirty-second alpha_test --demo silently recomputed six manuscript
-# claims by sorting after the real one; session_logger.real_sessions() filters them out of
-# analysis, and this keeps them out of the repository as well.
-sessions/DEMO_*
-
-# PARTICIPANT SESSIONS NEVER GO TO GITHUB. This repository is public, and the consent
-# form promises participants that their recordings stay on the researcher's computer and
-# only group-level results are published. Participant IDs are P01, P02, ... - this
-# pattern matches those and not PILOT01/PILOT02, which are the researcher's own sessions.
-sessions/P[0-9]*/
-
-# Science fair paperwork. Signed forms carry names, signatures and contact details, and
-# this repository is public.
+*.wav
+*.f32
+sessions/
 fair_forms/
