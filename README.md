@@ -1,5 +1,32 @@
 # Brain-Music-Therapy
 
+## Paper: "How False Alarms Reorder EEG Band-Power Estimators for Wearables"
+
+This repository also holds the code for the paper. The branch
+[`paper-release`](https://github.com/kirthankulkarni-bit/Brain-Music-Therapy/tree/paper-release)
+contains only the files the paper uses. To check the numbers in the paper from the saved results:
+
+```bash
+pip install numpy scipy
+python scripts/verify_paper_claims.py path/to/main.tex
+```
+
+| step | script | output in `results/public/` |
+|---|---|---|
+| band power for every window and hop | `scripts/extract_features.py` | `features_*.npz` |
+| midpoint and in-sample rules | `scripts/estimator_grid.py` | `grid_*.json` |
+| in-sample rule on recordings without a transition | `scripts/placebo_check.py` | `placebo_*.json` |
+| held-out rule, nested test, intervals | `scripts/heldout_grid.py` | `heldout_grid.json` |
+| eyes-closed alpha, PhysioNet and Muse 2 | `scripts/public_analyses.py --only alpha`, `scripts/heroic_analyses.py` | `analyses.json`, `heroic_analyses.json` |
+| figures | `scripts/make_paper_figures.py` | `docs/paper-figures/` |
+
+Superseded, kept for the record: `docs/arxiv_short*`, `docs/preprint_draft.md`, `docs/ieee-figures/`,
+`scripts/verify_claims.py`, `scripts/verify_grid_claims.py` and `scripts/miss_analysis.py` belong to earlier
+drafts. Their numbers do not match the current paper. In particular, the earlier in-sample 5% threshold did
+not hold its false-alarm rate on new data.
+
+## The system
+
 Closed-loop AI music therapy driven by real-time EEG. A Muse 2 headband streams
 four-channel EEG over LSL; a frontal arousal index is extracted every second,
 normalized against the participant's own resting baseline, and used to steer

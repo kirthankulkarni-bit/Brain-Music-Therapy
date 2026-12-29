@@ -139,6 +139,7 @@ CLAIMS = [
     ("robust ranks", "between 34th and 53rd", f"between {min(v['deployed_rank'] for v in rob.values())}th and {max(v['deployed_rank'] for v in rob.values())}rd"),
     ("robust best", "1~s window of \\lbr{} with a time constant of 2 or 3~s", "1~s window of \\lbr{} with a time constant of 2 or 3~s" if all(re.match(r"lbr 1/[\d.]+/[23]$", v["best"]) for v in rob.values()) else "no"),
     ("20% hits", "72\\% of transitions and the\ndeployed setting 66\\%", f"{hit_at(BEST, .2):.0f}\\% of transitions and the\ndeployed setting {hit_at(DEP, .2):.0f}\\%"),
+    ("1% hits", "31\\% and 17\\%, but only about two of the 176", f"{hit_at(BEST, .01):.0f}\\% and {hit_at(DEP, .01):.0f}\\%, but only about { {2: 'two'}[round(.01 * AF[DEP]['n_changes'])]} of the {AF[DEP]['n_changes']}"),
     ("synthetic nested", "1.7~s\n(0.9 to 2.6~s)", f"{gain('synth')}~s\n({gci('synth')}~s)"),
     ("rho separation", "$\\rho = -0.67$ to $-0.48$", f"$\\rho = {sr[0]:.2f}$ to ${sr[-1]:.2f}$"),
     ("rho midpoint", "$\\rho = -0.53$ to $0.13$", f"$\\rho = {mr[0]:.2f}$ to ${mr[-1]:.2f}$"),
