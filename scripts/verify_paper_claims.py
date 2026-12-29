@@ -1,13 +1,17 @@
 """
-verify_paper_claims.py - recompute every result quoted in the paper from results/public/ and
-check that the paper prints it.
+verify_paper_claims.py - recompute the main results quoted in the paper from results/public/.
 
-Each claim is (id, text as printed in main.tex, value recomputed here and formatted the same way).
-A claim passes when the recomputed text equals the printed text AND the printed text occurs in
-the paper. The rows of the main table are rebuilt whole.
+Each claim is (id, text as printed in the paper, value recomputed here and formatted the same way).
+A claim passes when the recomputed text equals the printed text. With a LaTeX file as argument, the
+printed text must also occur in that file.
 
-Usage: python scripts/verify_paper_claims.py path/to/main.tex [--table]
-       --table prints the LaTeX rows of the main table
+Not covered: the recording counts in Section III-B (61, 25, 36), which come from loading the raw data,
+and numbers cited from other papers.
+
+Usage: python scripts/verify_paper_claims.py              recompute and compare, no other file needed
+       python scripts/verify_paper_claims.py main.tex     also check that main.tex prints each value
+       python scripts/verify_paper_claims.py --list       show every claim with its recomputed value
+       python scripts/verify_paper_claims.py --table      print the LaTeX rows of the main table
 """
 import json
 import os
@@ -70,6 +74,9 @@ sig = [n for n in AF if AF[n]["delay_minus_deployed_ci"][1] < 0]
 slow = [n for n in AF if AF[n]["delay_minus_deployed_ci"][0] > 0]
 hit_at = lambda n, f: 100 * dict(zip(H["eegbci_af"]["rate_curves"][n][0],                # noqa: E731
                                      H["eegbci_af"]["rate_curves"][n][1]))[f]["hit"]
+fa_at = lambda n, f: 100 * dict(zip(*H["eegbci_af"]["rate_curves"][n]))[f]["fa"]        # noqa: E731
+FAS = H["eegbci_af"]["rate_curves"][BEST][0]
+lead = lambda f: hit_at(BEST, f) - hit_at(DEP, f)                                        # noqa: E731
 hopm = [np.mean([dly["eegbci_af"][n] for n in AF if n.split("/")[1] == h]) for h in ("0.25", "0.5", "1")]
 TR = hg.dataset_traces("eegbci_af")
 
@@ -138,8 +145,12 @@ CLAIMS = [
     ("muse recordings", "35 recordings, 13 subjects", f"{MU['AF7/AF8']['n_sessions']} recordings, {MU['AF7/AF8']['n_subjects']} subjects"),
     ("robust ranks", "between 34th and 53rd", f"between {min(v['deployed_rank'] for v in rob.values())}th and {max(v['deployed_rank'] for v in rob.values())}rd"),
     ("robust best", "1~s window of \\lbr{} with a time constant of 2 or 3~s", "1~s window of \\lbr{} with a time constant of 2 or 3~s" if all(re.match(r"lbr 1/[\d.]+/[23]$", v["best"]) for v in rob.values()) else "no"),
-    ("20% hits", "72\\% of transitions and the\ndeployed setting 66\\%", f"{hit_at(BEST, .2):.0f}\\% of transitions and the\ndeployed setting {hit_at(DEP, .2):.0f}\\%"),
-    ("1% hits", "31\\% and 17\\%, but only about two of the 176", f"{hit_at(BEST, .01):.0f}\\% and {hit_at(DEP, .01):.0f}\\%, but only about { {2: 'two'}[round(.01 * AF[DEP]['n_changes'])]} of the {AF[DEP]['n_changes']}"),
+    ("20% hits", "at 20\\% they detected 72\\% and 66\\%", f"at 20\\% they detected {hit_at(BEST, .2):.0f}\\% and {hit_at(DEP, .2):.0f}\\%"),
+    ("lead at 5%", "15 points at a 5\\% false-alarm rate", f"{lead(.05):.0f} points at a 5\\% false-alarm rate"),
+    ("lead elsewhere", "8 points or fewer at every other rate we tested from 2\\% to 50\\%", f"{max(round(lead(f)) for f in FAS if f not in (.01, .05))} points or fewer at every other rate we tested from {100 * FAS[1]:.0f}\\% to {100 * FAS[-1]:.0f}\\%"),
+    ("2% hits", "At 2\\%, the two settings detected 38\\% and 30\\%", f"At 2\\%, the two settings detected {hit_at(BEST, .02):.0f}\\% and {hit_at(DEP, .02):.0f}\\%"),
+    ("2% measured rates equal", "At 2\\%", "At 2\\%" if abs(fa_at(BEST, .02) - fa_at(DEP, .02)) < .05 else "no"),
+    ("1% measured rates", "(1.6\\% against 1.0\\%)", f"({fa_at(BEST, .01):.1f}\\% against {fa_at(DEP, .01):.1f}\\%)"),
     ("synthetic nested", "1.7~s\n(0.9 to 2.6~s)", f"{gain('synth')}~s\n({gci('synth')}~s)"),
     ("rho separation", "$\\rho = -0.67$ to $-0.48$", f"$\\rho = {sr[0]:.2f}$ to ${sr[-1]:.2f}$"),
     ("rho midpoint", "$\\rho = -0.53$ to $0.13$", f"$\\rho = {mr[0]:.2f}$ to ${mr[-1]:.2f}$"),
@@ -147,19 +158,33 @@ CLAIMS = [
     ("lost subjects", "13 of 109 subjects", f"{109 - AF[DEP]['n_subjects']} of 109 subjects"),
 ]
 
+TABLE = [
+    r"PhysioNet AF7/AF8 & 176 (96) & 22.2 [18.4, 24.7] & 40\% & \lbr{} 1/0.5/2 & 17.0 [14.8, 21.5] & 55\% & $-$5.1 [$-$6.8, $-$3.6] & 16 [10, 22] \\",
+    r"PhysioNet T9/T10 & 218 (109) & 25.5 [23.9, 26.9] & 20\% & \lbr{} 1/0.5/2 & 23.4 [21.7, 25.9] & 33\% & $-$1.5 [$-$2.5, $-$0.6] & 11 [6, 16] \\",
+    r"Muse~2 TP9/TP10 & 29 (11) & 24.0 [18.4, 27.9] & 32\% & alpha 1/0.25/1 & 20.2 [16.0, 24.6] & 47\% & $-$3.3 [$-$6.1, $-$0.5] & 17 [0, 35] \\",
+    r"Muse~2 AF7/AF8 & 29 (11) & 26.8 [22.9, 29.9] & 20\% & \lbr{} 2/0.5/0.25 & 24.2 [19.4, 30.0] & 30\% & 0.1 [$-$2.3, 2.3] & $-$3 [$-$16, 9] \\",
+    r"Synthetic & 250 (50) & 27.0 [25.5, 28.5] & 17\% & alpha 2/1/3 & 25.3 [23.5, 28.4] & 29\% & $-$1.7 [$-$2.6, $-$0.9] & 11 [6, 16] \\",
+]
+
 if __name__ == "__main__":
     if "--table" in sys.argv:
         print("\n".join(rows()))
         raise SystemExit(0)
-    tex = re.sub(r"\s+", " ", open(sys.argv[1], encoding="utf-8").read())
     norm = lambda s: re.sub(r"\s+", " ", s)                                              # noqa: E731
+    files = [a for a in sys.argv[1:] if not a.startswith("--")]
+    tex = norm(open(files[0], encoding="utf-8").read()) if files else None
+    checks = [(c, p, g) for c, p, g in CLAIMS] + [(f"table row {i + 1}", p, g)
+                                                 for i, (p, g) in enumerate(zip(TABLE, rows()))]
     bad = 0
-    checks = CLAIMS + [(f"table row {i + 1}", r, r) for i, r in enumerate(rows())]
     for cid, printed, got in checks:
-        ok = norm(printed) == norm(got) and norm(printed) in tex
-        bad += not ok
-        if not ok:
-            why = "value differs" if norm(printed) != norm(got) else "not in the paper"
-            print(f"FAIL {cid}: {why}; printed {norm(printed)!r}, recomputed {norm(got)!r}")
-    print(f"{len(checks) - bad}/{len(checks)} claims pass")
+        same, there = norm(printed) == norm(got), tex is None or norm(printed) in tex
+        bad += not (same and there)
+        if "--list" in sys.argv:
+            print(f"{'ok  ' if same else 'DIFF'} {cid}: {norm(got)}")
+        if not same:
+            print(f"FAIL {cid}: value differs; printed {norm(printed)!r}, recomputed {norm(got)!r}")
+        elif not there:
+            print(f"FAIL {cid}: not in the paper; {norm(printed)!r}")
+    print(f"{len(checks) - bad}/{len(checks)} claims pass"
+          + ("" if files else " (recomputed values against the printed values stored in this script)"))
     raise SystemExit(1 if bad else 0)

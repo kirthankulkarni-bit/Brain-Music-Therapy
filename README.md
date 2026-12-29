@@ -6,16 +6,20 @@ The paper scores 90 settings of a band-power estimator (window, hop, smoothing, 
 eyes-open and eyes-closed transitions. It compares three detection rules: a midpoint rule, a 5%
 threshold set on the data used to scale the signal, and a 5% threshold set on other subjects.
 
-## Check the numbers
+## Check the main results
 
-This uses the saved results and needs no download. It takes about 15 seconds.
+This uses the saved results and needs no download and no other file. It takes about 15 seconds.
 
 ```bash
 pip install -r requirements.txt
-python scripts/verify_paper_claims.py path/to/main.tex
+python scripts/verify_paper_claims.py          # recompute and compare
+python scripts/verify_paper_claims.py --list   # show each result
 ```
 
-The script recomputes each number and checks that the LaTeX source of the paper prints it.
+The script recomputes 63 results from `results/public/` and compares them with the values printed in
+the paper, which are stored in the script. It does not cover the recording counts in Section III-B, which
+come from loading the raw data, or numbers cited from other papers. If you have the LaTeX source, add its
+path to check that it prints the same values.
 
 ## Repeat the analysis from raw data
 
