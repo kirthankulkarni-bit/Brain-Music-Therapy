@@ -310,6 +310,7 @@ def fig4():
 # ---------------------------------------------------------------------------- graphical abstract
 def graphical():
     """2.2 x 0.983 in at 300 dpi = 660 x 295 px, text at least 16 px (3.84 pt at 300 dpi)."""
+    plt.rcParams["font.family"] = ["Arial", "Liberation Sans", "DejaVu Sans"]    # IEEE asks for sans serif here
     H = js("heldout_grid.json")["eegbci_af"]["settings"]
     mid = grid_mid()
     rk = lambda q: {n: i + 1 for i, n in enumerate(sorted(q, key=q.get))}                # noqa: E731
@@ -351,8 +352,8 @@ def main():
     p.add_argument("--only", nargs="*", default=list(FIGS))
     a = p.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    style()
     for n in a.only:
+        style()
         fig = FIGS[n]()
         path = os.path.join(a.out, n + ".png")
         fig.savefig(path, dpi=300 if n == "gagraphic" else 600)
